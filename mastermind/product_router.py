@@ -661,6 +661,155 @@ def route_product(strategy: dict, account_key: str = "account_1") -> dict:
         return _result(products, None, 0.0, "error", f"router error: {e}"[:200], seed)
 
 
+# ── Description CTA step (owner, 7 Dec 2026) ──────────────────────────────────
+# Live diagnosis: outbound clicks 13 on 256k impressions. The biggest pins'
+# descriptions carried NO CTA at all (the CMO prompt used to BAN CTAs), blog
+# pins routed with product_cta="" and only Gumroad kit/pack CTAs were ever
+# appended (in agent.py). This deterministic step runs AFTER routing — when
+# the final destination is known — and makes the description's FINAL line a
+# CTA that matches that destination:
+#   blog:<slug>   -> CTA naming that blog list/room, "tap Visit site"
+#   prompt pack   -> the pack CTA the router already picked (product_cta)
+#   kit / product -> that product's own CTA (product_cta)
+#   other URL     -> generic get-the-look CTA
+#   NO destination-> soft Save/Follow CTA only (kabhi "visit site/link" nahi)
+# Wording rotates (seed = pin title) so consecutive pins never carry the
+# identical CTA line. Idempotent: an existing CTA tail is stripped first,
+# so running it twice (router node + agent publish path) never doubles.
+# Pinterest description cap is 500 chars — the sensory copy is trimmed,
+# the CTA never is.
+
+_BLOG_CTA_NOUNS = {
+    "bedroom": "bedroom",
+    "living-room": "living room",
+    "vanity": "vanity corner",
+    "desk": "desk setup",
+    "christmas-decor-finds": "Christmas decor",
+    "new-year-home-reset-essentials": "New Year home reset",
+}
+
+_BLOG_CTA_TEMPLATES = [
+    "👉 Get this look — every product from this {noun} is listed on our blog (tap Visit site)",
+    "👉 Want this {noun} at home? The full product list is on our blog — tap Visit site",
+    "Tap Visit site for the complete {noun} list — every piece from this pin, linked on our blog 👉",
+]
+
+_GENERIC_LINK_CTAS = [
+    "👉 Get this look — tap Visit site for the full list",
+    "👉 Want this look at home? Tap Visit site — everything from this pin is linked there",
+    "Tap Visit site to shop this look, piece by piece 👉",
+]
+
+_SOFT_CTAS = [
+    "Save this for your dream-home board 🤍",
+    "Save this one for later — your future room will thank you 🤍",
+    "Follow along for a new cozy corner every day 🤍",
+]
+
+# A trailing paragraph counts as an (old) CTA when it contains one of these
+# markers — covers the kit/pack CTAs, the old Christmas blog CTA, blog CTAs
+# above, soft CTAs, and any CTA line the CMO's LLM writes itself.
+_CTA_MARKERS = (
+    "link below", "tap visit site", "tap the link", "visit site",
+    "get this look", "save this for your dream", "save this one for later",
+    "save this pin", "follow along for", "grab the", "link is below",
+    "350 ready-to-use prompts", "this pin began as a single prompt",
+    "want to create this image yourself", "love this garden look?",
+    "love this look?", "want a garden like this?",
+    "this look starts with a plan", "this vibe is a formula",
+    "see our christmas products", "full list on our blog",
+)
+
+
+def _is_cta_paragraph(text: str) -> bool:
+    low = " " + str(text or "").lower().strip() + " "
+    return any(marker in low for marker in _CTA_MARKERS)
+
+
+def _strip_cta_tail(description: str) -> str:
+    """Remove trailing CTA paragraph(s) so a fresh one can be appended once."""
+    body = str(description or "").strip()
+    while body:
+        parts = re.split(r"\n\s*\n|\n", body)
+        last = parts[-1].strip()
+        if last and _is_cta_paragraph(last):
+            body = "\n\n".join(p.strip() for p in parts[:-1]).strip()
+            continue
+        break
+    return body
+
+
+def _cta_index(seed_text: str, count: int) -> int:
+    return int(hashlib.md5(str(seed_text or "").encode("utf-8")).hexdigest(), 16) % count
+
+
+def choose_cta(destination_url: str = "", product_id: str = "",
+               product_cta: str = "", seed_text: str = "") -> str:
+    """The ONE CTA line that matches the pin's final destination."""
+    if str(product_cta or "").strip():
+        return str(product_cta).strip()
+    if str(destination_url or "").strip():
+        pid = str(product_id or "")
+        if pid.startswith("blog:"):
+            slug = pid.split(":", 1)[1]
+            noun = _BLOG_CTA_NOUNS.get(slug, "room")
+            tmpl = _BLOG_CTA_TEMPLATES[_cta_index(seed_text, len(_BLOG_CTA_TEMPLATES))]
+            return tmpl.format(noun=noun)
+        return _GENERIC_LINK_CTAS[_cta_index(seed_text, len(_GENERIC_LINK_CTAS))]
+    return _SOFT_CTAS[_cta_index(seed_text, len(_SOFT_CTAS))]
+
+
+def apply_description_cta(description: str, destination_url: str = "",
+                          product_id: str = "", product_cta: str = "",
+                          seed_text: str = "") -> str:
+    """
+    Return the description with exactly ONE destination-matched CTA as its
+    final line, total length <= 500 chars (Pinterest cap). The sensory copy
+    is trimmed at a sentence/word boundary when needed; the CTA is kept
+    whole. Idempotent.
+    """
+    cta = choose_cta(destination_url, product_id, product_cta,
+                     seed_text or str(description or ""))
+    body = _strip_cta_tail(description)
+    if not body:
+        return cta
+    full = body + "\n\n" + cta
+    if len(full) <= 500:
+        return full
+    room = 500 - len(cta) - 2
+    cut = body[:room]
+    sentence_end = max(cut.rfind(". "), cut.rfind("! "), cut.rfind("? "))
+    if sentence_end > room // 2:
+        cut = cut[:sentence_end + 1]
+    else:
+        cut = cut.rsplit(" ", 1)[0].rstrip(",;: ")
+    return cut + "\n\n" + cta
+
+
+def apply_cta_to_strategy(strategy: dict) -> dict:
+    """
+    Copy of the strategy with its description's CTA normalized against the
+    strategy's OWN final routing fields (destination_url / product_id /
+    product_cta). Sets product_cta to the applied CTA so logs and the
+    publish path agree. Never raises on odd input.
+    """
+    out = dict(strategy or {})
+    try:
+        cta = choose_cta(
+            out.get("destination_url", ""), out.get("product_id", ""),
+            out.get("product_cta", ""), str(out.get("title", "")),
+        )
+        out["description"] = apply_description_cta(
+            out.get("description", ""), out.get("destination_url", ""),
+            out.get("product_id", ""), out.get("product_cta", ""),
+            str(out.get("title", "")),
+        )
+        out["product_cta"] = cta
+    except Exception as e:  # CTA kabhi pin ko rok nahi sakta
+        logger.warning("⚠️ [Router] CTA step failed (pin posts as-is): %s", e)
+    return out
+
+
 # ── Decision logging: Google Sheets (Product_Router_Log tab) ──────────────────
 
 def log_router_decision(strategy: dict, decision: dict, account_key: str = "account_1") -> None:

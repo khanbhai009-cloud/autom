@@ -90,8 +90,16 @@ class TestTitleFamily(TitleGuardCase):
         self.assertEqual(n._title_family("The kind of cozy desk that makes you exhale"), "kind_of")
         self.assertEqual(n._title_family("I didn't know a garden could feel this magical"), "didnt_know")
         self.assertEqual(n._title_family("A corner that makes evenings feel this gentle"), "feel_this")
-        self.assertEqual(n._title_family("Rain against the glass and nowhere else to be"), "")
-        self.assertEqual(n._title_family("Sunlight pooling on a bed that is hard to leave"), "")
+        self.assertEqual(n._title_family("Rain against the glass, tea going cold on the sill"), "")
+        self.assertEqual(n._title_family("Sunlight pooling on a bed that is hard to leave"), "sunlit_opener")
+        # Dec 2026 rut families (7 Dec 2026 diagnosis)
+        self.assertEqual(n._title_family("Rain against the glass and nowhere else to be"), "nowhere_else")
+        self.assertEqual(n._title_family("Soft sheets, warm lights, and nowhere to rush"), "nowhere_else")
+        self.assertEqual(n._title_family("Sunlit pastel sofa with fairy lights"), "sunlit_opener")
+        self.assertEqual(n._title_family("Morning light across fresh white linen"), "morning_light_opener")
+        self.assertEqual(n._title_family("Golden hour glow on pastel pillows"), "golden_hour_opener")
+        self.assertEqual(n._title_family("This bedroom feels like being wrapped in a cloud"), "wrapped_in")
+        self.assertEqual(n._title_family("A quiet corner worth slowing down for"), "worth_slowing")
 
 
 class TestRutGuard(TitleGuardCase):
@@ -114,8 +122,33 @@ class TestRutGuard(TitleGuardCase):
         self.assertEqual(self.guard(t), t)
 
     def test_fresh_varied_title_untouched(self):
-        t = "Rain against the glass and nowhere else to be"
+        t = "Rain against the glass, tea going cold on the sill"
         self.assertEqual(self.guard(t), t)
+
+    def test_sunlit_blocked_when_family_recent(self):
+        n._remember_title("account_1", "Sunlit kitchen with herbs on the sill")
+        out = self.guard("Sunlit bedroom with linen curtains")
+        self.assertNotEqual(n._title_family(out), "sunlit_opener")
+
+    def test_nowhere_else_blocked_when_family_recent(self):
+        n._remember_title("account_1", "Chunky knits, afternoon sun, and nowhere else to be")
+        out = self.guard("Soft pink velvet, fairy lights, and nowhere else to be")
+        self.assertNotEqual(n._title_family(out), "nowhere_else")
+
+    def test_morning_light_blocked_when_family_recent(self):
+        n._remember_title("account_1", "Morning light on the breakfast table")
+        out = self.guard("Morning gold spilling over the sofa")
+        self.assertNotEqual(n._title_family(out), "morning_light_opener")
+
+    def test_family_window_is_at_least_10(self):
+        self.assertGreaterEqual(n._TITLE_FAMILY_WINDOW, 10)
+        # 8 titles pehle aayi family bhi ab window (10) ke andar hai —
+        # purane window (6) me ye rut title pass ho jata tha.
+        n._remember_title("account_1", "Sunlit porch with hanging baskets")
+        for i in range(8):
+            n._remember_title("account_1", f"A varied fresh title number {i} about rooms")
+        out = self.guard("Sunlit attic with a reading chair")
+        self.assertNotEqual(n._title_family(out), "sunlit_opener")
 
     def test_exact_repeat_still_replaced(self):
         t = "Sunlight pooling on a bed that is hard to leave"
@@ -143,6 +176,14 @@ class TestHumanTitle(TitleGuardCase):
         for seed in range(20):
             out = n._human_title("Gaming Desk", [], "tech", seed=seed, avoid={"feel_this"})
             self.assertNotEqual(n._title_family(out), "feel_this")
+
+    def test_avoid_new_families_respected(self):
+        # Fallback titles bhi Dec-2026 rut families se bachein.
+        for seed in range(40):
+            out = n._human_title("Cozy Bedroom", ["SoftBedding"], "bedroom",
+                                 seed=seed, avoid={"worth_slowing", "wrapped_in"})
+            self.assertNotEqual(n._title_family(out), "worth_slowing", f"seed={seed}: {out}")
+            self.assertNotEqual(n._title_family(out), "wrapped_in", f"seed={seed}: {out}")
 
 
 if __name__ == "__main__":

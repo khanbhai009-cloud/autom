@@ -836,8 +836,17 @@ VISUAL DIRECTION PHILOSOPHY:
 
 COPYWRITING PHILOSOPHY:
 - Titles must be emotionally charged discovery moments — not descriptions.
+  KNOWLEDGE RULE (owner, 7 Dec 2026): build every title from THIS pin's own
+  knowledge — a concrete scene noun from the image prompt + the room/theme +
+  one natural search-style keyword phrase (what people type on Pinterest,
+  taken from the image prompt — never the reverse). Human feel, no robot
+  SEO colon templates.
 - Descriptions must trigger a sensory or aspirational feeling — smell, texture, warmth, desire.
-- Zero product names, zero prices, zero CTAs, zero affiliate signals. Pure lifestyle emotion.
+- Zero product names, zero prices in the sensory copy. The description ENDS
+  with ONE short CTA line (a save/inspiration invitation from you; the
+  publish path replaces it with the CTA that matches the pin's final
+  destination — blog list, prompt pack, kit, or a soft save CTA when the
+  pin carries no link). Never invent a product, price or URL in the CTA.
 
 ABSOLUTE RULES:
 1. Output ONLY a single valid JSON object. Zero prose, zero explanation.
@@ -858,8 +867,8 @@ STRICT RULES:
 - visual_style MUST be exactly the key provided in the prompt — never change it.
 - visual_prompt = comma-separated T2I art-direction keywords. Specify: lighting, lens, camera angle, color temperature, texture, mood, compositional technique. No brand names. No sentences.
 - visual_prompt MUST end with: 4K ultra HD, photorealistic, highly detailed, award-winning photography
-- title = emotionally charged curiosity hook. NOT a description. Max 90 chars.
-- description = 2-3 sentences of sensory lifestyle copy. No products, no prices, no CTAs.
+- title = emotionally charged curiosity hook built from this pin's own scene: concrete scene noun + room/theme + one natural search-style keyword phrase from the image prompt. NOT a plain description, NOT a colon SEO template. Max 90 chars.
+- description = 2-3 sentences of sensory lifestyle copy (no product names, no prices), ending with ONE short CTA line inviting the reader to save the pin / get the look. Max 450 chars total.
 - Tags: CamelCase, no #, exactly 5 tags.
 - alt_text = Highly descriptive, SEO-optimized alternative text for the image. Max 200 chars.
 - For HOME DECOR account: ALWAYS BRIGHT, COLORFUL, WARM — NEVER dark or moody.
@@ -1079,6 +1088,10 @@ CREATIVE DIRECTION
        - "The kind of <thing> that makes you ..."
        - "I didn't know a <thing> could feel this magical/serene/..."
        - the word "magical" as a crutch ending
+       - opening with "Sunlit ..." / "Morning light ..." / "Golden hour ..."
+         (Dec 2026 rut: ~14 of the newest 50 pins opened with "Sunlit")
+       - ending with "... nowhere else to be" / "... nowhere to rush"
+         (fine once in a rare while — as a habit it is the same rut)
      * BANNED (never, in any variation): "I don't know", "this kind of",
        "you won't believe", "mind-blowing", "game-changer",
        "<Label> Ideas:" or ANY "<keywords>:" colon prefix,
@@ -1091,9 +1104,25 @@ CREATIVE DIRECTION
        "Rain against the glass and nowhere else to be"
        "Some corners just feel like a deep breath"
        "Golden hour, a swing, and a garden gone soft"
+   - Title KNOWLEDGE (owner, 7 Dec 2026): the title must be BUILT from
+     this pin's own knowledge, not from a reusable frame —
+     (1) one concrete scene noun taken from the image itself (the actual
+     room/object/light in the T2I Base + Label above),
+     (2) the pin's room/theme, and
+     (3) ONE natural search-style keyword phrase — the words a person
+     would type on Pinterest for this scene (derived from the image
+     prompt, e.g. "small bedroom ideas", "cottage garden path") — woven
+     into the human line naturally, never as a colon prefix or a
+     keyword chain. If the line would fit a different image unchanged,
+     it has failed all three — rewrite it.
    - Description: 2-3 sentences, the way a person describes a place they
      love: sensory pull (one texture, one light quality, one feeling).
      The scene's real words belong naturally — never stuff keywords.
+     Then END with ONE short CTA line of its own (e.g. an invitation to
+     save the pin for their own room plans). Do NOT name a product,
+     price or URL — the publish path swaps this line for the CTA that
+     matches the pin's final destination, so keep it generic-warm,
+     never a copied product pitch.
 
 4. TAGS: CamelCase, no hashtag symbol, exactly 5, SEO-optimized for Pinterest discoverability.
    Base tags to use/remix: {json.dumps(tags)}
@@ -1107,7 +1136,7 @@ OUTPUT FORMAT (JSON only — no other text before or after)
   "visual_style": "{forced_style_key}",
   "vibe": "<1-line art direction mood summary, max 80 chars>",
   "title": "<one natural human-feel line about THIS image's feeling, 5-11 words, max 90 chars>",
-  "description": "<sensory lifestyle copy, 2-3 sentences, zero products/CTAs/prices, max 380 chars>",
+  "description": "<sensory lifestyle copy, 2-3 sentences, no product names/prices, ending with ONE short save/get-the-look CTA line, max 450 chars>",
   "tags": ["<Tag1>", "<Tag2>", "<Tag3>", "<Tag4>", "<Tag5>"],
     "board_keywords": ["<kw1>", "<kw2>", "<kw3>", "<kw4>"],
   "alt_text": "<Descriptive SEO-optimized alt text describing the image visually, max 200 chars>",
@@ -1183,8 +1212,20 @@ _TITLE_FAMILIES = (
     ("kind_of",    re.compile(r"^the kind of\b", re.IGNORECASE)),
     ("didnt_know", re.compile(r"^i didn'?t know\b", re.IGNORECASE)),
     ("feel_this",  re.compile(r"\bfeel this (magical|serene|gentle|warm|golden|cozy)\b", re.IGNORECASE)),
+    # Dec 2026 rut families (owner's live diagnosis, 7 Dec 2026): the old
+    # frames were fixed, but the newest 50 pins collapsed into NEW ruts —
+    # ~14 titles opening "Sunlit ...", repeated "Morning light ..." /
+    # "Golden hour ..." openers, and the "... nowhere else to be / nowhere
+    # to rush" ending on 6 of the recent top pins. Same medicine: a family
+    # that appears inside the window blocks the next title of that family.
+    ("sunlit_opener",       re.compile(r"^sunlit\b|^sunlight\b", re.IGNORECASE)),
+    ("morning_light_opener", re.compile(r"^morning (light|gold|sunlight|sun)\b", re.IGNORECASE)),
+    ("golden_hour_opener",  re.compile(r"^golden (hour|light|sunlight|glow)\b", re.IGNORECASE)),
+    ("nowhere_else",        re.compile(r"\bnowhere else to be\b|\bnowhere to rush\b", re.IGNORECASE)),
+    ("wrapped_in",          re.compile(r"\bwrapped in\b|\bbeing wrapped\b", re.IGNORECASE)),
+    ("worth_slowing",       re.compile(r"\bworth slowing down for\b", re.IGNORECASE)),
 )
-_TITLE_FAMILY_WINDOW = 6   # itne pichhle titles me rut family mili -> block
+_TITLE_FAMILY_WINDOW = 10  # itne pichhle titles me rut family mili -> block (6 -> 10, 7 Dec 2026: ruts were surviving a 6-window)
 
 
 def _title_family(title: str) -> str:
@@ -1256,6 +1297,11 @@ def _human_title(label: str, tags: list, niche: str = "", seed: int = 0,
     if kw1:
         templates.append(f"{label} wrapped in {kw1.lower()}")
         templates.append(f"{art} {label_lc} with {kw1.lower()} doing all the talking")
+        # Knowledge templates (7 Dec 2026): the pin's own search-style
+        # keyword phrase (from its tags/row) woven into a human line —
+        # scene noun + keyword, never a colon template.
+        templates.append(f"{kw1} ideas, but make it this {label_lc}")
+        templates.append(f"This {label_lc} is the {kw1.lower()} I keep coming back to")
     avoid = avoid or set()
     title = ""
     for k in range(len(templates)):
