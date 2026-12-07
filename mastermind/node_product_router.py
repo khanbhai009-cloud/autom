@@ -27,7 +27,8 @@ to the `Product_Router_Log` sheet tab (best-effort).
 import asyncio
 import logging
 
-from mastermind.product_router import log_router_decision, route_product
+from mastermind.product_router import (apply_cta_to_strategy,
+                                       log_router_decision, route_product)
 from mastermind.state import MastermindState
 
 logger = logging.getLogger(__name__)
@@ -46,7 +47,13 @@ def _route_for_account(strategy: dict, account_key: str) -> dict:
             f"@ {decision['product_confidence']} via {decision['product_method']} "
             f"— {decision['product_reason']}"
         )
-        return {**strategy, **decision}
+        merged = {**strategy, **decision}
+        # CTA step (owner, 7 Dec 2026): routing ab khatm — final destination
+        # pata hai, is liye description ki aakhri line wahi CTA banti hai jo
+        # is destination se match karti hai (blog/pack/kit), aur linkless pin
+        # ko soft Save CTA milta hai. Trend pins bhi isi node se guzarte
+        # hain, is liye unpar bhi yahi logic lagta hai.
+        return apply_cta_to_strategy(merged)
     except Exception as e:  # route_product already never raises; belt & braces
         logger.error(f"❌ [ProductRouter] {account_key} failed (pin posts clean): {e}")
         return {**strategy, "destination_url": "", "product_id": ""}
