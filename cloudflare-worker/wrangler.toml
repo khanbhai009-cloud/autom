@@ -1,0 +1,15 @@
+name = "pinteresto-wake-on-pin"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+# Har 5 minute Worker jagta hai, NY time check karke sirf due slot par
+# Render ko call karta hai. Render ka kharcha sirf pin/feeder wake par.
+[triggers]
+crons = ["*/5 * * * *"]
+
+[vars]
+AUTOM_URL = "https://autom-a6tl.onrender.com"
+
+# RUN_SLOT_SECRET yaha NAHI likhna — secret se dalo:
+#   npx wrangler secret put RUN_SLOT_SECRET
+# Wahi value Render env RUN_SLOT_SECRET me bhi honi chahiye.
