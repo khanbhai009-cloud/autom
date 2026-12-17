@@ -308,10 +308,24 @@ async def publish_next_pin(visual_style: str) -> dict:
 
     if destination_url:
         logger.info(f"🧭 [{target_account}] Product destination: {product_id} → {destination_url}")
-        # Append the product CTA to the caption copy (webhook caps at 500
-        # chars; CTA is added only when a product actually matched).
-        if product_cta and "gumroad.com" not in desc.lower() and "link below" not in desc.lower():
-            desc = (desc.rstrip() + "\n\n" + product_cta) if desc else product_cta
+
+    # CTA step (owner, 7 Dec 2026): description ki aakhri line hamesha woh
+    # CTA jo is pin ke FINAL destination se match kare — blog pins par blog
+    # CTA, kit/pack pins par unka apna CTA, aur linkless pin par sirf soft
+    # Save/Follow CTA (koi "visit site/link" nahi). Graph ke router node ne
+    # ye pehle hi laga diya ho to ye call idempotent hai (purani CTA tail
+    # strip karke ek hi CTA rehti hai, double kabhi nahi). Dono accounts
+    # par lagta hai — A2 ke desk/blog destinations ka CTA bhi yahi se
+    # match hota hai. Pinterest cap 500 chars function ke andar sambhala
+    # gaya hai (sensory copy trim hoti hai, CTA nahi).
+    try:
+        from mastermind.product_router import apply_description_cta
+        desc = apply_description_cta(
+            desc, destination_url=destination_url, product_id=product_id,
+            product_cta=product_cta, seed_text=title,
+        )
+    except Exception as _cta_err:
+        logger.warning(f"🧭 [{target_account}] CTA step failed (pin posts as-is): {_cta_err}")
 
     if not visual_prompt:
         visual_prompt = (
