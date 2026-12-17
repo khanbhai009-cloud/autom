@@ -32,6 +32,13 @@ COOKIE_MAX_AGE = 60 * 60 * 24 * 180  # 180 days — the app/browser asks rarely
 # Paths that must stay reachable without a key.
 PUBLIC_PATHS = {"/api/ping", "/key"}
 
+# Wake-on-pin endpoints apni khud ki fail-closed auth karte hain
+# (X-Run-Secret vs RUN_SLOT_SECRET, wake_on_pin.verify_run_secret).
+# Dashboard wala PINS_API_KEY lock inpar nahi lagta, warna Cloudflare
+# Worker ko dono secret rakhne padte. RUN_SLOT_SECRET set na ho toh
+# endpoint sab reject karta hai — ye paths kabhi open nahi hote.
+SELF_AUTH_PATHS = {"/run-slot", "/run-feeder"}
+
 # Chat endpoints burn paid/free LLM quota — cap them per IP.
 RATE_LIMITED_PATHS = {"/api/chat", "/api/cmo-chat"}
 RATE_LIMIT_MAX = 30          # requests
@@ -145,7 +152,7 @@ class ApiKeyMiddleware(BaseHTTPMiddleware):
             return await call_next(request)
 
         # CORS preflight carries no credentials; the real request is checked.
-        if request.method == "OPTIONS" or path in PUBLIC_PATHS:
+        if request.method == "OPTIONS" or path in PUBLIC_PATHS or path in SELF_AUTH_PATHS:
             return await call_next(request)
 
         if _key_matches(_request_key(request)):

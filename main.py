@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import BackgroundTasks, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from pydantic import BaseModel
@@ -27,7 +27,9 @@ from tools.visions_ai import (
 )
 from tools import run_control
 from sheets.trends import init_trend_tabs
-from tools.trend_feeder import trend_feeder_loop
+from tools.trend_feeder import trend_feeder_loop, run_trend_feeder_safe
+import wake_on_pin
+from sheets.schedule_state import SheetsSlotLedger
 from trend_routes import router as trend_router
 from product_routes import router as kits_router
 
@@ -295,6 +297,23 @@ def schedule_daily_pins(force: bool = False):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # ── Wake-on-pin mode ─────────────────────────────────────────────────────
+    # WAKE_ON_PIN_MODE=1: scheduler/feeder loops Render ke andar NAHI chalte.
+    # Cloudflare Worker slot time par /run-slot call karke jagata hai, pin
+    # post hota hai, instance 15 min idle me khud so jata hai (~110 h/month,
+    # purane 24x7 ping wale ~720 h/month ke badle). Feeder ke liye alag
+    # /run-feeder wake hai. Mode OFF ho toh neeche ka purana behaviour
+    # bilkul waisa hi hai.
+    if wake_on_pin.wake_mode_enabled():
+        try:
+            from sheets import init_sheets
+            init_sheets()
+        except Exception as _e:
+            logger.warning(f"⚠️ Sheet auto-init skipped — {_e}")
+        logger.info("🌙 Wake-on-pin mode ON — scheduler/feeder loops band, Cloudflare Worker /run-slot + /run-feeder se jagayega.")
+        yield
+        return
+
     # ── Auto-create all required Google Sheet tabs on startup ──────────────────
     try:
         from sheets import init_sheets
@@ -1015,6 +1034,105 @@ async def cmo_chat_endpoint(req: ChatMessage):
 @app.get("/api/ping")
 def ping():
     return {"message": "pong"}
+
+
+# ── Wake-on-pin endpoints (Cloudflare Worker jagata hai) ─────────────────────
+# Dono fail-closed hain: RUN_SLOT_SECRET env set nahi, ya X-Run-Secret
+# header match nahi, toh 401 — pin/feeder kabhi bina secret nahi chalta.
+# Dashboard wala PINS_API_KEY lock inpar nahi lagta (security.SELF_AUTH_PATHS).
+
+_slot_lock = asyncio.Lock()
+_feeder_lock = asyncio.Lock()
+
+
+def _run_secret_ok(request: Request) -> bool:
+    return wake_on_pin.verify_run_secret(request.headers.get("x-run-secret"))
+
+
+@app.post("/run-slot")
+async def run_slot(request: Request):
+    """Ek pin slot chalao. Body: {"slot_id": "2026-12-16:a1_1"}.
+
+    Idempotent hai: wahi slot_id dobara aaye toh Sheets ledger dekh kar
+    'duplicate' return hota hai, pin dobara post nahi hota. Call lambi
+    chalti hai (jitter + pin pipeline) — Worker ko wait karna hai, yahi
+    connection instance ko jaga rakhta hai.
+    """
+    if not _run_secret_ok(request):
+        return JSONResponse({"detail": "Invalid or missing run secret."}, status_code=401)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    slot_id = str((body or {}).get("slot_id", "")).strip()
+
+    if state["mastermind_running"]:
+        # Claim nahi kiya — Worker thodi der me retry kare toh slot mil jayega.
+        return JSONResponse(
+            {"status": "busy", "slot_id": slot_id}, status_code=409
+        )
+
+    async def _runner(trigger):
+        await mastermind_scheduled_job(trigger)
+        return state["mastermind_summary"]
+
+    jitter = random.randint(0, wake_on_pin.jitter_max_seconds())
+    async with _slot_lock:
+        try:
+            result = await wake_on_pin.execute_slot(
+                slot_id,
+                ledger=SheetsSlotLedger(),
+                runner=_runner,
+                sleep=asyncio.sleep,
+                jitter_seconds=jitter,
+            )
+        except Exception as e:
+            logger.error(f"❌ /run-slot {slot_id} error: {e}")
+            return JSONResponse(
+                {"status": "error", "slot_id": slot_id, "detail": str(e)[:300]},
+                status_code=500,
+            )
+    status_code = 200 if result["status"] in ("done", "duplicate") else 400
+    return JSONResponse(result, status_code=status_code)
+
+
+@app.post("/run-feeder")
+async def run_feeder(request: Request):
+    """Ek feeder pass chalao. Body: {"kind": "vision"} ya {"kind": "trend"}.
+
+    Pin wake se alag wake hai (Worker din me 2 baar jagata hai). Pass
+    synchronous hai — daily limit tak ki images ek hi call me process
+    hoti hain; connection toote toh Worker dobara call kare, processed
+    images Drive me move ho chuki hoti hain isliye kaam wahi se aage
+    badhta hai, repeat nahi hota.
+    """
+    if not _run_secret_ok(request):
+        return JSONResponse({"detail": "Invalid or missing run secret."}, status_code=401)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    kind = str((body or {}).get("kind", "vision")).strip().lower()
+    if kind not in ("vision", "trend"):
+        return JSONResponse({"detail": "kind must be vision or trend."}, status_code=400)
+    if state["mastermind_running"]:
+        return JSONResponse({"status": "busy", "kind": kind}, status_code=409)
+    if _feeder_lock.locked():
+        return JSONResponse({"status": "busy", "kind": kind}, status_code=409)
+
+    async with _feeder_lock:
+        try:
+            if kind == "vision":
+                processed = await asyncio.to_thread(run_feeder_agent)
+            else:
+                processed = await asyncio.to_thread(run_trend_feeder_safe)
+        except Exception as e:
+            logger.error(f"❌ /run-feeder {kind} error: {e}")
+            return JSONResponse(
+                {"status": "error", "kind": kind, "detail": str(e)[:300]},
+                status_code=500,
+            )
+    return {"status": "done", "kind": kind, "processed": processed}
 
 
 @app.get("/api/logs")
